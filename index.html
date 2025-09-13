@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>지뢰찾기 (웹)</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        body { font-family: Consolas, monospace; background: #f8f8f8; }
+        #game { margin: 30px auto; display: table; }
+        .row { display: flex; }
+        .cell {
+            width: 32px; height: 32px; border: 1px solid #aaa;
+            background: #e0e0e0; text-align: center; vertical-align: middle;
+            font-size: 20px; cursor: pointer; user-select: none;
+            display: flex; align-items: center; justify-content: center;
+            transition: background 0.1s;
+        }
+        .cell.open { background: #fff; cursor: default; }
+        .cell.mine { background: #f88; }
+        .cell.flag { color: red; }
+        .cell.num1 { color: blue; }
+        .cell.num2 { color: green; }
+        .cell.num3 { color: red; }
+        .cell.num4 { color: purple; }
+        .cell.num5 { color: orange; }
+        .cell.num6 { color: teal; }
+        .cell.num7 { color: black; }
+        .cell.num8 { color: gray; }
+        #controls { margin: 20px auto; text-align: center; }
+        #message { margin: 10px; font-size: 18px; }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <label>난이도:
+            <select id="level">
+                <option value="easy">쉬움 (9x9, 10)</option>
+                <option value="normal">보통 (16x16, 40)</option>
+                <option value="hard">어려움 (16x30, 99)</option>
+            </select>
+        </label>
+        <button onclick="startGame()">게임 시작</button>
+        <span id="message"></span>
+    </div>
+    <div id="game"></div>
+    <script>
+        const LEVELS = {
+            easy:   { rows: 9, cols: 9, mines: 10 },
+            normal: { rows: 16, cols: 16, mines: 40 },
+            hard:   { rows: 16, cols: 30, mines: 99 }
+        };
+        let board, visible, flags, minePositions, gameOver, win, rows, cols, mines;
+
+        function startGame() {
+            const level = document.getElementById('level').value;
+            ({rows, cols, mines} = LEVELS[level]);
+            board = Array.from({length: rows}, () => Array(cols).fill(' '));
+            visible = Array.from({length: rows}, () => Array(cols).fill(false));
+            flags = Array.from({length: rows}, () => Array(cols).fill(false));
+            minePositions = new Set();
+            gameOver = false;
+            win = false;
+            placeMines();
+            calculateNumbers();
+            render();
+            document.getElementById('message').textContent = '';
+        }
+
+        function placeMines() {
+            while (minePositions.size < mines) {
+                const r = Math.floor(Math.random() * rows);
+                const c = Math.floor(Math.random() * cols);
+                minePositions.add(r + ',' + c);
+            }
+            for (const pos of minePositions) {
+                const [r, c] = pos.split(',').map(Number);
+                board[r][c] = 'M';
+            }
+        }
+
+        function calculateNumbers() {
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (board[r][c] === 'M') continue;
+                    let count = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            const nr = r + dr, nc = c + dc;
+                            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                                if (board[nr][nc] === 'M') count++;
+                            }
+                        }
+                    }
+                    board[r][c] = count > 0 ? String(count) : ' ';
+                }
+            }
+        }
+
+        function render() {
+            const game = document.getElementById('game');
+            game.innerHTML = '';
+            for (let r = 0; r < rows; r++) {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'row';
+                for (let c = 0; c < cols; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+                    if (visible[r][c]) {
+                        cell.classList.add('open');
+                        if (board[r][c] === 'M') {
+                            cell.classList.add('mine');
+                            cell.textContent = '*';
+                        } else if (board[r][c] !== ' ') {
+                            cell.classList.add('num' + board[r][c]);
+                            cell.textContent = board[r][c];
+                        }
+                    } else if (flags[r][c]) {
+                        cell.classList.add('flag');
+                        cell.textContent = 'F';
+                    }
+                    cell.onmousedown = (e) => {
+                        if (gameOver) return;
+                        if (e.button === 0) openCell(r, c);
+                        if (e.button === 2) toggleFlag(r, c);
+                    };
+                    cell.oncontextmenu = e => e.preventDefault();
+                    rowDiv.appendChild(cell);
+                }
+                game.appendChild(rowDiv);
+            }
+        }
+
+        function openCell(r, c) {
+            if (flags[r][c] || visible[r][c] || gameOver) return;
+            if (board[r][c] === 'M') {
+                visible[r][c] = true;
+                gameOver = true;
+                revealAll();
+                document.getElementById('message').textContent = '지뢰를 밟았습니다! 게임 오버.';
+                return;
+            }
+            floodFill(r, c);
+            if (checkWin()) {
+                win = true;
+                gameOver = true;
+                revealAll();
+                document.getElementById('message').textContent = '축하합니다! 승리!';
+            }
+            render();
+        }
+
+        function floodFill(r, c) {
+            if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+            if (visible[r][c] || flags[r][c]) return;
+            visible[r][c] = true;
+            if (board[r][c] !== ' ') return;
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr !== 0 || dc !== 0) floodFill(r + dr, c + dc);
+                }
+            }
+        }
+
+        function toggleFlag(r, c) {
+            if (visible[r][c] || gameOver) return;
+            flags[r][c] = !flags[r][c];
+            render();
+        }
+
+        function revealAll() {
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    visible[r][c] = true;
+                }
+            }
+            render();
+        }
+
+        function checkWin() {
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (board[r][c] !== 'M' && !visible[r][c]) return false;
+                }
+            }
+            return true;
+        }
+
+        window.onload = startGame;
+    </script>
+</body>
+</html>
